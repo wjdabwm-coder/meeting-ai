@@ -7,14 +7,14 @@
 - AI 정리본은 원본과 분리해 버전으로 관리하고, 사람이 승인해야 확정됩니다.
 - 결정사항과 업무는 회의록에서 분리해 추적하고, 다음 회의에 자동으로 이어집니다.
 
-현재 상태: **Phase 2 MVP 개발 중** (Google 로그인, 조직, 회의록 작성·원본 보존·조회, 키워드 검색)
+현재 상태: **Phase 2 MVP 개발 중** (Google 로그인, 조직·구성원 목록, 회의록 작성·원본 보존·조회, 정리본 수동 작성·버전 이력, 키워드 검색). Supabase 프로젝트·스키마·Google OAuth 연결이 끝나 있고, Cloudflare Workers 배포 준비(빌드 수정, OpenNext 설정, 미리보기 검증)까지 마쳤다. 실제 배포와 로그인 실테스트는 승인 후 `docs/배포_Cloudflare.md` 순서로 진행한다. 구성원 초대는 `docs/구성원_초대_설계안.md`의 결정 후 구현한다.
 
 ## 기술 스택
 
 - Next.js 16 (App Router) + TypeScript + Tailwind CSS + PWA
 - Supabase (PostgreSQL + Auth + Row Level Security)
 - Google Drive: 문서 저장·백업용 하이브리드 (Phase 6에서 연동, `drive.file` 스코프만 사용)
-- 호스팅: Cloudflare Pages (예정)
+- 호스팅: Cloudflare Workers + OpenNext 어댑터 (`npm run preview` / `npm run deploy`, 절차는 `docs/배포_Cloudflare.md`)
 
 ## 로컬 실행
 

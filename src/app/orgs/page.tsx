@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured } from '@/lib/supabase/client';
 
+// 로그인 세션(쿠키)을 읽는 인증 전용 화면이라 요청마다 서버에서 렌더링된다.
 
 async function createOrg(formData: FormData) {
   'use server';
@@ -43,6 +44,23 @@ export default async function OrgsPage() {
     .select('organization_id, role, organizations(name, created_at)')
     .eq('user_id', user.id);
 
+  // 내 조직들의 구성원 목록 (같은 조직 멤버끼리만 프로필이 보인다 — RLS)
+  const orgIds = (memberships ?? []).map((m) => m.organization_id);
+  const membersByOrg = new Map<string, { name: string; email: string; role: string }[]>();
+  if (orgIds.length > 0) {
+    const { data: allMembers } = await supabase
+      .from('memberships')
+      .select('organization_id, role, profiles(display_name, email)')
+      .in('organization_id', orgIds)
+      .order('created_at', { ascending: true });
+    for (const row of allMembers ?? []) {
+      const profile = row.profiles as unknown as { display_name: string | null; email: string } | null;
+      const list = membersByOrg.get(row.organization_id) ?? [];
+      list.push({ name: profile?.display_name ?? '', email: profile?.email ?? '', role: row.role });
+      membersByOrg.set(row.organization_id, list);
+    }
+  }
+
   return (
     <div className="space-y-8">
       <section>
@@ -56,10 +74,24 @@ export default async function OrgsPage() {
           <ul className="mt-3 divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
             {memberships.map((m) => {
               const org = m.organizations as unknown as { name: string } | null;
+              const members = membersByOrg.get(m.organization_id) ?? [];
               return (
-                <li key={m.organization_id} className="flex items-center justify-between px-4 py-3">
-                  <span>{org?.name ?? '(이름 없음)'} <span className="text-xs text-gray-500">· {m.role}</span></span>
-                  <Link href={`/meetings?org=${m.organization_id}`} className="text-sm text-blue-600 hover:underline">회의록 보기</Link>
+                <li key={m.organization_id} className="px-4 py-3">
+                  <div className="flex items-center justify-between">
+                    <span>{org?.name ?? '(이름 없음)'} <span className="text-xs text-gray-500">· 내 권한 {m.role} · 구성원 {members.length}명</span></span>
+                    <Link href={`/meetings?org=${m.organization_id}`} className="text-sm text-blue-600 hover:underline">회의록 보기</Link>
+                  </div>
+                  {members.length > 0 && (
+                    <ul className="mt-2 space-y-1 text-sm text-gray-600 dark:text-gray-400">
+                      {members.map((member, i) => (
+                        <li key={`${member.email}-${i}`}>
+                          {member.name || member.email}
+                          {member.name && member.email ? ` (${member.email})` : ''}
+                          <span className="text-xs text-gray-500"> · {member.role}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </li>
               );
             })}

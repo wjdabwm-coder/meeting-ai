@@ -1,0 +1,5 @@
+# 로컬 Workers 미리보기(npm run preview)용 환경변수 예시
+# 이 파일을 .dev.vars로 복사한 뒤 실제 값을 넣는다. .dev.vars는 Git에 올리지 않는다.
+NEXT_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=YOUR_ANON_PUBLIC_KEY
+NEXT_PUBLIC_SITE_URL=http://localhost:8787
