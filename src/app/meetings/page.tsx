@@ -1,58 +1,104 @@
+'use client';
+
+import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
-import { isSupabaseConfigured } from '@/lib/supabase/client';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
 
-// 로그인 세션(쿠키)을 읽는 인증 전용 화면이라 요청마다 서버에서 렌더링된다.
+// 정적 배포라 로그인 세션 확인과 데이터 조회를 브라우저에서 한다.
 
-export default async function MeetingsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ org?: string; q?: string }>;
-}) {
-  if (!isSupabaseConfigured) {
-    return <p className="text-sm text-gray-600 dark:text-gray-400">Supabase 환경변수를 먼저 설정하세요. (README 참고)</p>;
-  }
+type OrgMembership = {
+  organization_id: string;
+  organizations: { name: string } | null;
+};
 
-  const { org, q } = await searchParams;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
+type Meeting = {
+  id: string;
+  title: string;
+  meeting_date: string;
+  team: string | null;
+};
 
-  const { data: memberships } = await supabase
-    .from('memberships')
-    .select('organization_id, organizations(name)')
-    .eq('user_id', user.id);
+function MeetingsInner() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const org = searchParams.get('org') ?? undefined;
+  const q = searchParams.get('q') ?? undefined;
 
-  const orgList = memberships ?? [];
+  const [orgList, setOrgList] = useState<OrgMembership[]>([]);
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [loading, setLoading] = useState(true);
+
   const selectedOrg = org && orgList.some((m) => m.organization_id === org)
     ? org
     : orgList[0]?.organization_id;
 
-  let meetings: { id: string; title: string; meeting_date: string; team: string | null }[] = [];
-  if (selectedOrg) {
-    let query = supabase
-      .from('meetings')
-      .select('id, title, meeting_date, team')
-      .eq('organization_id', selectedOrg)
-      .order('meeting_date', { ascending: false });
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    const supabase = createClient();
+    (async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        router.replace('/login');
+        return;
+      }
 
-    if (q && q.trim()) {
-      const keyword = q.trim();
-      // 제목 검색 + 원본 본문 검색 결과를 합친다
-      const { data: originalHits } = await supabase
-        .from('meeting_originals')
-        .select('meeting_id, meetings!inner(organization_id)')
-        .ilike('raw_text', `%${keyword}%`)
-        .eq('meetings.organization_id', selectedOrg);
-      const hitIds = (originalHits ?? []).map((h) => h.meeting_id as string);
-      query = hitIds.length > 0
-        ? query.or(`title.ilike.%${keyword}%,id.in.(${hitIds.join(',')})`)
-        : query.ilike('title', `%${keyword}%`);
-    }
+      const { data: membershipRows } = await supabase
+        .from('memberships')
+        .select('organization_id, organizations(name)')
+        .eq('user_id', user.id);
+      const rows = (membershipRows ?? []) as unknown as OrgMembership[];
+      setOrgList(rows);
 
-    const { data } = await query.limit(100);
-    meetings = data ?? [];
+      const currentOrg = org && rows.some((m) => m.organization_id === org)
+        ? org
+        : rows[0]?.organization_id;
+
+      let result: Meeting[] = [];
+      if (currentOrg) {
+        let query = supabase
+          .from('meetings')
+          .select('id, title, meeting_date, team')
+          .eq('organization_id', currentOrg)
+          .order('meeting_date', { ascending: false });
+
+        if (q && q.trim()) {
+          const kw = q.trim();
+          // 제목 검색 + 원본 본문 검색 결과를 합친다
+          const { data: originalHits } = await supabase
+            .from('meeting_originals')
+            .select('meeting_id, meetings!inner(organization_id)')
+            .ilike('raw_text', `%${kw}%`)
+            .eq('meetings.organization_id', currentOrg);
+          const hitIds = (originalHits ?? []).map((h) => h.meeting_id as string);
+          query = hitIds.length > 0
+            ? query.or(`title.ilike.%${kw}%,id.in.(${hitIds.join(',')})`)
+            : query.ilike('title', `%${kw}%`);
+        }
+
+        const { data } = await query.limit(100);
+        result = data ?? [];
+      }
+      setMeetings(result);
+      setLoading(false);
+    })();
+  }, [org, q, router]);
+
+  function onSearch(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const keyword = String(new FormData(e.currentTarget).get('q') ?? '').trim();
+    const params = new URLSearchParams();
+    if (selectedOrg) params.set('org', selectedOrg);
+    if (keyword) params.set('q', keyword);
+    router.push(`/meetings?${params.toString()}`);
+  }
+
+  if (!isSupabaseConfigured) {
+    return <p className="text-sm text-gray-600 dark:text-gray-400">Supabase 환경변수를 먼저 설정하세요. (README 참고)</p>;
+  }
+
+  if (loading) {
+    return <p className="text-sm text-gray-600 dark:text-gray-400">불러오는 중…</p>;
   }
 
   return (
@@ -69,7 +115,6 @@ export default async function MeetingsPage({
       {orgList.length > 1 && (
         <div className="flex flex-wrap gap-2">
           {orgList.map((m) => {
-            const o = m.organizations as unknown as { name: string } | null;
             const active = m.organization_id === selectedOrg;
             return (
               <Link
@@ -79,16 +124,16 @@ export default async function MeetingsPage({
                   ? 'rounded-full bg-gray-900 px-3 py-1 text-sm text-white dark:bg-white dark:text-gray-900'
                   : 'rounded-full border border-gray-300 px-3 py-1 text-sm dark:border-gray-700'}
               >
-                {o?.name ?? '조직'}
+                {m.organizations?.name ?? '조직'}
               </Link>
             );
           })}
         </div>
       )}
 
-      <form method="get" className="flex gap-2">
-        {selectedOrg && <input type="hidden" name="org" value={selectedOrg} />}
+      <form onSubmit={onSearch} className="flex gap-2">
         <input
+          key={q ?? ''}
           name="q"
           defaultValue={q ?? ''}
           placeholder="제목 또는 본문 키워드 검색"
@@ -105,7 +150,7 @@ export default async function MeetingsPage({
         <ul className="divide-y divide-gray-200 rounded-lg border border-gray-200 dark:divide-gray-800 dark:border-gray-800">
           {meetings.map((mt) => (
             <li key={mt.id} className="px-4 py-3">
-              <Link href={`/meetings/${mt.id}`} className="font-medium hover:underline">{mt.title}</Link>
+              <Link href={`/meetings/detail?id=${mt.id}`} className="font-medium hover:underline">{mt.title}</Link>
               <div className="text-xs text-gray-500">{mt.meeting_date}{mt.team ? ` · ${mt.team}` : ''}</div>
             </li>
           ))}
@@ -114,5 +159,13 @@ export default async function MeetingsPage({
         <p className="text-sm text-gray-600 dark:text-gray-400">{q ? '검색 결과가 없습니다.' : '아직 회의록이 없습니다.'}</p>
       )}
     </div>
+  );
+}
+
+export default function MeetingsPage() {
+  return (
+    <Suspense fallback={<p className="text-sm text-gray-600 dark:text-gray-400">불러오는 중…</p>}>
+      <MeetingsInner />
+    </Suspense>
   );
 }
