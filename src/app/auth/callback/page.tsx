@@ -10,23 +10,26 @@ import { createClient } from '@/lib/supabase/client';
 function CallbackInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const code = searchParams.get('code');
   const paramError = searchParams.get('error_description') ?? searchParams.get('error');
   const [exchangeError, setExchangeError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!code || paramError) return;
+    if (paramError) return;
     const supabase = createClient();
-    supabase.auth.exchangeCodeForSession(code).then(({ error }) => {
+    // implicit 방식: 토큰이 URL 해시(#access_token=...)로 돌아온다.
+    // getSession()이 해시에서 세션을 감지한다.
+    supabase.auth.getSession().then(({ data, error }) => {
       if (error) {
         setExchangeError(error.message);
-      } else {
+      } else if (data.session) {
         router.replace('/');
+      } else {
+        setExchangeError('세션을 찾을 수 없습니다. 다시 로그인해 주세요.');
       }
     });
-  }, [code, paramError, router]);
+  }, [paramError, router]);
 
-  const error = paramError ?? exchangeError ?? (!code ? '인증 코드가 없습니다.' : null);
+  const error = paramError ?? exchangeError;
 
   if (error) {
     return (
