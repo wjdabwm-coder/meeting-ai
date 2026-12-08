@@ -62,7 +62,7 @@ export default function Home() {
   if (!isSupabaseConfigured) {
     return (
       <div className="space-y-4">
-        <h1 className="text-2xl font-bold">AI 협업 회의록</h1>
+        <h1 className="text-2xl font-bold">회의록</h1>
         <p className="text-gray-600 dark:text-gray-400">
           Supabase 환경변수가 아직 설정되지 않았습니다. <code>.env.local</code>에
           <code> NEXT_PUBLIC_SUPABASE_URL</code>과 <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code>를 넣은 뒤 다시 실행하세요.

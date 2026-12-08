@@ -5,7 +5,7 @@ export const dynamic = 'force-static';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'AI 협업 회의록',
+    name: '회의록',
     short_name: '회의록',
     description: '회의 원본 보존, 결정·업무 추적, 이전 회의 연결을 위한 협업 회의록 시스템',
     start_url: '/meeting-ai/',
