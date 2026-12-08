@@ -36,6 +36,17 @@ export default function Home() {
         router.replace('/login');
         return;
       }
+      // 초대 링크로 들어와 로그인한 경우, 저장해 둔 토큰으로 초대 페이지로 복귀한다.
+      try {
+        const pending = localStorage.getItem('pending_invite_token');
+        if (pending) {
+          localStorage.removeItem('pending_invite_token');
+          router.replace(`/invite?token=${encodeURIComponent(pending)}`);
+          return;
+        }
+      } catch {
+        // 무시
+      }
       setEmail(user.email ?? null);
 
       const { data: membershipRows } = await supabase

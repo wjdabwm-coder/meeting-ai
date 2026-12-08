@@ -184,12 +184,55 @@ function MeetingDetailInner() {
     router.push(`/meetings?org=${meeting.organization_id}`);
   }
 
-  // 정리하기: 정리본 작성 칸으로 이동하고, 회의 정보가 들어간 템플릿을 채워준다.
-  // AI 자동 정리는 Phase 3에서 추가된다.
+  // 정리하기: 원본에서 결정·미결·업무를 뽑아 정리본 초안을 만든다.
+  // (규칙 기반 초안이다. AI 자동 정리는 Phase 3에서 추가된다.)
+  // 초안은 그대로 저장되지 않고, 작성 칸에 채워져 사용자가 고친 뒤 저장한다.
+  function buildDraftFromOriginal(raw: string): string {
+    const lines = raw
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+    const decided: string[] = [];
+    const undecided: string[] = [];
+    const tasks: string[] = [];
+    const rest: string[] = [];
+    for (const line of lines) {
+      const sentences = line.split(/(?<=[.!?다요음함\.])\s+/).map((s) => s.trim()).filter(Boolean);
+      for (const s of sentences) {
+        // 날짜·참석자 안내는 개요에 이미 들어가므로 본문 분류에서 제외한다.
+        if (/^\d{4}년/.test(s) || s.includes('참석')) continue;
+        if (/미정|아직|정하지|못했|미뤘|미결|확인 필요|필요하다|모르/.test(s)) {
+          undecided.push(s);
+        } else if (/결정|정함|정했|하기로 했|하기로 했다|하기로 한다|하기로 했다|정하기로|채택|승인/.test(s)) {
+          decided.push(s);
+        } else if (/맡는다|맡기로|해야 한다|해야함|준비한다|준비하기로|확인한다|주문|신청|연락|보낸다|진행한다|담당/.test(s)) {
+          tasks.push(s);
+        } else {
+          rest.push(s);
+        }
+      }
+    }
+    const section = (title: string, items: string[]) =>
+      items.length > 0 ? `${title}\n${items.map((i) => `- ${i}`).join('\n')}\n` : `${title}\n- 없음\n`;
+    return (
+      `1. 회의 개요\n일시: ${meeting?.meeting_date ?? ''}${meeting?.team ? ` / 팀: ${meeting.team}` : ''}${meeting?.attendees ? ` / 참석: ${meeting.attendees}` : ''}\n\n` +
+      section('2. 주요 논의 사항', rest) +
+      `\n` +
+      section('3. 결정 사항', decided) +
+      `\n` +
+      section('4. 미결 사항', undecided) +
+      `\n` +
+      `5. 실행해야 할 업무\n${tasks.length > 0 ? tasks.map((t) => `- 업무: ${t}\n  담당자: 미정\n  마감일: 미정`).join('\n') : '- 없음'}\n\n6. 다음 회의에서 확인할 사항\n`
+    );
+  }
+
   function startOrganize() {
     if (!meeting) return;
-    const header = `1. 회의 개요\n일시: ${meeting.meeting_date}${meeting.team ? ` / 팀: ${meeting.team}` : ''}${meeting.attendees ? ` / 참석: ${meeting.attendees}` : ''}\n\n2. 주요 논의 사항\n\n3. 결정 사항\n\n4. 미결 사항\n\n5. 실행해야 할 업무\n- 업무:\n  담당자: 미정\n  마감일: 미정\n\n6. 다음 회의에서 확인할 사항\n`;
-    if (content === VERSION_TEMPLATE || !content.trim()) setContent(header);
+    if (original?.raw_text) {
+      setContent(buildDraftFromOriginal(original.raw_text));
+    } else if (content === VERSION_TEMPLATE || !content.trim()) {
+      setContent(VERSION_TEMPLATE);
+    }
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     formRef.current?.focus();
   }
