@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createClient, isSupabaseConfigured } from '@/lib/supabase/client';
@@ -33,6 +33,7 @@ type Meeting = {
   attendees: string | null;
   organization_id: string;
   created_at: string;
+  deleted_at: string | null;
 };
 
 type Original = {
@@ -63,6 +64,13 @@ function MeetingDetailInner() {
   const [notFoundMeeting, setNotFoundMeeting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDate, setEditDate] = useState('');
+  const [editTeam, setEditTeam] = useState('');
+  const [editAttendees, setEditAttendees] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const formRef = useRef<HTMLTextAreaElement | null>(null);
 
   const loadVersions = useCallback(async () => {
     const supabase = createClient();
@@ -94,8 +102,9 @@ function MeetingDetailInner() {
 
       const { data: meetingRow } = await supabase
         .from('meetings')
-        .select('id, title, meeting_date, team, attendees, organization_id, created_at')
+        .select('id, title, meeting_date, team, attendees, organization_id, created_at, deleted_at')
         .eq('id', id)
+        .is('deleted_at', null)
         .single();
       if (!meetingRow) {
         setNotFoundMeeting(true);
@@ -115,6 +124,75 @@ function MeetingDetailInner() {
       setLoading(false);
     })();
   }, [id, router, loadVersions]);
+
+  function startEdit() {
+    if (!meeting) return;
+    setEditTitle(meeting.title);
+    setEditDate(meeting.meeting_date);
+    setEditTeam(meeting.team ?? '');
+    setEditAttendees(meeting.attendees ?? '');
+    setEditing(true);
+  }
+
+  // 회의 정보(제목·날짜·팀·참석자)만 수정한다. 원본 텍스트는 수정할 수 없다.
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    const title = editTitle.trim();
+    if (!id || !title || !editDate || !userId) {
+      setError('제목과 날짜가 필요합니다.');
+      return;
+    }
+    setError(null);
+    setSaving(true);
+    const supabase = createClient();
+    const { data, error: updateError } = await supabase
+      .from('meetings')
+      .update({
+        title,
+        meeting_date: editDate,
+        team: editTeam.trim() || null,
+        attendees: editAttendees.trim() || null,
+      })
+      .eq('id', id)
+      .select('id, title, meeting_date, team, attendees, organization_id, created_at, deleted_at')
+      .single();
+    setSaving(false);
+    if (updateError || !data) {
+      setError(updateError?.message ?? '수정에 실패했습니다.');
+      return;
+    }
+    setMeeting(data);
+    setEditing(false);
+  }
+
+  // 삭제는 목록에서만 사라지게 한다(소프트 삭제). 원본 보존 원칙에 따라
+  // 데이터는 DB에 남고, 원본 삭제 차단 트리거도 그대로 유지된다.
+  async function deleteMeeting() {
+    if (!id || !meeting) return;
+    if (!window.confirm(`"${meeting.title}" 회의록을 삭제할까요? 목록에서 사라지고, 원본과 정리본은 데이터베이스에 보관됩니다.`)) return;
+    setDeleting(true);
+    const supabase = createClient();
+    const { error: deleteError } = await supabase
+      .from('meetings')
+      .update({ deleted_at: new Date().toISOString() })
+      .eq('id', id);
+    setDeleting(false);
+    if (deleteError) {
+      setError(deleteError.message);
+      return;
+    }
+    router.push(`/meetings?org=${meeting.organization_id}`);
+  }
+
+  // 정리하기: 정리본 작성 칸으로 이동하고, 회의 정보가 들어간 템플릿을 채워준다.
+  // AI 자동 정리는 Phase 3에서 추가된다.
+  function startOrganize() {
+    if (!meeting) return;
+    const header = `1. 회의 개요\n일시: ${meeting.meeting_date}${meeting.team ? ` / 팀: ${meeting.team}` : ''}${meeting.attendees ? ` / 참석: ${meeting.attendees}` : ''}\n\n2. 주요 논의 사항\n\n3. 결정 사항\n\n4. 미결 사항\n\n5. 실행해야 할 업무\n- 업무:\n  담당자: 미정\n  마감일: 미정\n\n6. 다음 회의에서 확인할 사항\n`;
+    if (content === VERSION_TEMPLATE || !content.trim()) setContent(header);
+    formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    formRef.current?.focus();
+  }
 
   async function createVersion(e: React.FormEvent) {
     e.preventDefault();
@@ -193,6 +271,41 @@ function MeetingDetailInner() {
         <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
           {meeting.meeting_date}{meeting.team ? ` · ${meeting.team}` : ''}{meeting.attendees ? ` · 참석: ${meeting.attendees}` : ''}
         </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" onClick={startEdit} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium dark:border-gray-700">수정</button>
+          <button type="button" onClick={deleteMeeting} disabled={deleting} className="rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-600 disabled:opacity-50 dark:border-red-800 dark:text-red-400">
+            {deleting ? '삭제 중…' : '삭제'}
+          </button>
+          <button type="button" onClick={startOrganize} className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white dark:bg-white dark:text-gray-900">정리하기</button>
+        </div>
+        {editing && (
+          <form onSubmit={saveEdit} className="mt-4 space-y-3 rounded-lg border border-gray-200 p-4 dark:border-gray-800">
+            <p className="text-sm font-semibold">회의 정보 수정 <span className="font-normal text-gray-500">(원본 텍스트는 수정할 수 없습니다)</span></p>
+            <label className="block text-sm">
+              제목
+              <input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} required className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900" />
+            </label>
+            <label className="block text-sm">
+              날짜
+              <input type="date" value={editDate} onChange={(e) => setEditDate(e.target.value)} required className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900" />
+            </label>
+            <label className="block text-sm">
+              팀
+              <input value={editTeam} onChange={(e) => setEditTeam(e.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900" />
+            </label>
+            <label className="block text-sm">
+              참석자
+              <input value={editAttendees} onChange={(e) => setEditAttendees(e.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-700 dark:bg-gray-900" />
+            </label>
+            {error && <p className="text-sm text-red-600">{error}</p>}
+            <div className="flex gap-2">
+              <button type="submit" disabled={saving} className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-white dark:text-gray-900">
+                {saving ? '저장 중…' : '수정 저장'}
+              </button>
+              <button type="button" onClick={() => setEditing(false)} className="rounded-lg border border-gray-300 px-4 py-2 text-sm dark:border-gray-700">취소</button>
+            </div>
+          </form>
+        )}
       </div>
 
       <section>
@@ -244,6 +357,7 @@ function MeetingDetailInner() {
         </p>
         <form onSubmit={createVersion} className="mt-3 space-y-3">
           <textarea
+            ref={formRef}
             name="content"
             required
             rows={16}

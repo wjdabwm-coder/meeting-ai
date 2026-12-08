@@ -60,6 +60,7 @@ function MeetingsInner() {
           .from('meetings')
           .select('id, title, meeting_date, team')
           .eq('organization_id', currentOrg)
+          .is('deleted_at', null)
           .order('meeting_date', { ascending: false });
 
         if (q && q.trim()) {
