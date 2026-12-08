@@ -76,27 +76,29 @@ export default function OrgsPage() {
     setCreating(true);
     const supabase = createClient();
 
-    const { data: org, error: orgError } = await supabase
+    // RLS SELECT 정책 적용 여부와 무관하게 동작하도록, 조직 ID를 클라이언트에서
+    // 미리 만들고 INSERT만 한다(.select() 없음 = RETURNING 없음).
+    // 기존 방식(.select('id'))은 생성 직후 멤버십이 없어 SELECT 정책에 막혔다.
+    const orgId = crypto.randomUUID();
+    const { error: orgError } = await supabase
       .from('organizations')
-      .insert({ name, created_by: userId })
-      .select('id')
-      .single();
-    if (orgError || !org) {
-      setError(orgError?.message ?? '조직 생성에 실패했습니다.');
+      .insert({ id: orgId, name, created_by: userId });
+    if (orgError) {
+      setError(orgError.message);
       setCreating(false);
       return;
     }
 
     const { error: memberError } = await supabase
       .from('memberships')
-      .insert({ organization_id: org.id, user_id: userId, role: 'admin' });
+      .insert({ organization_id: orgId, user_id: userId, role: 'admin' });
     if (memberError) {
       setError(memberError.message);
       setCreating(false);
       return;
     }
 
-    router.push(`/meetings?org=${org.id}`);
+    router.push(`/meetings?org=${orgId}`);
   }
 
   if (!isSupabaseConfigured) {
